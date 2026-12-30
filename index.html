@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+  <title>Line Rider — Sledding!</title>
+  <style>
+    :root { --ink:#16253d; --orange:#ff6b35; --cream:#fffaf0; }
+    * { box-sizing:border-box; }
+    html, body { width:100%; height:100%; margin:0; overflow:hidden; font-family:"Trebuchet MS",Arial,sans-serif; background:#dfeff7; }
+    body { display:grid; place-items:center; }
+    #game { position:relative; width:min(100vw,1280px); height:100vh; max-height:800px; overflow:hidden; background:#eef8fc; touch-action:none; }
+    canvas { position:absolute; inset:0; width:100%; height:100%; }
+    .topbar { position:absolute; z-index:5; left:20px; right:20px; top:16px; display:flex; align-items:flex-start; justify-content:space-between; pointer-events:none; }
+    .brand { display:flex; align-items:center; gap:10px; color:var(--ink); text-shadow:0 2px 0 rgba(255,255,255,.8); }
+    .brand-mark { width:43px; height:43px; border:3px solid var(--ink); border-radius:50%; background:#fff; display:grid; place-items:center; font-size:23px; transform:rotate(-8deg); }
+    .brand h1 { margin:-2px 0 0; font-size:24px; line-height:1; letter-spacing:-1px; }
+    .brand p { margin:4px 0 0; font-size:11px; font-weight:800; letter-spacing:1.4px; text-transform:uppercase; opacity:.65; }
+    .stats { display:flex; gap:8px; pointer-events:auto; }
+    .pill { height:40px; min-width:92px; padding:0 13px; border:2px solid var(--ink); border-radius:20px; background:rgba(255,255,255,.94); box-shadow:0 3px 0 rgba(22,37,61,.12); display:flex; align-items:center; justify-content:center; gap:8px; color:var(--ink); font-weight:900; }
+    .pill small { font-size:10px; letter-spacing:.8px; text-transform:uppercase; opacity:.58; }
+    #distance { font-size:15px; }
+    .iconbtn { width:44px; height:44px; border:2px solid var(--ink); border-radius:50%; background:#fff; color:var(--ink); box-shadow:0 3px 0 rgba(22,37,61,.12); cursor:pointer; display:grid; place-items:center; font-size:19px; }
+    .toolbar { position:absolute; z-index:6; left:50%; bottom:18px; transform:translateX(-50%); display:flex; align-items:center; gap:8px; padding:7px; border:2px solid var(--ink); border-radius:28px; background:rgba(255,255,255,.96); box-shadow:0 5px 18px rgba(22,37,61,.13); }
+    .tool { height:44px; min-width:44px; border:0; border-radius:21px; background:transparent; color:var(--ink); font-weight:900; cursor:pointer; display:grid; place-items:center; font-size:18px; }
+    .tool.active { background:var(--ink); color:#fff; }
+    .tool.play { background:var(--orange); color:#fff; width:66px; }
+    .tool.redo { color:#8a9aaa; }
+    .divider { width:1px; height:28px; background:#cad5dc; }
+    #toast { position:absolute; z-index:8; left:50%; top:82px; transform:translate(-50%, -12px); padding:9px 15px; border-radius:18px; background:var(--ink); color:#fff; font-size:12px; font-weight:900; opacity:0; pointer-events:none; transition:.25s; }
+    #toast.show { opacity:1; transform:translate(-50%, 0); }
+    #finish { position:absolute; z-index:10; inset:0; display:none; place-items:center; background:rgba(236,247,252,.62); backdrop-filter:blur(4px); }
+    #finish.show { display:grid; }
+    .card { width:min(380px,calc(100% - 40px)); padding:28px; border:3px solid var(--ink); border-radius:24px; background:#fffdf7; text-align:center; box-shadow:8px 8px 0 rgba(22,37,61,.16); }
+    .medal { font-size:52px; }.card h2 { margin:8px 0 4px; font-size:30px; }.card p { margin:0 0 18px; color:#627184; }.card button { border:0; border-radius:22px; padding:13px 22px; background:var(--orange); color:#fff; font-weight:900; cursor:pointer; }
+    @media (max-width:650px) { #game{height:100dvh;max-height:none}.topbar{left:10px;right:10px;top:9px}.brand h1{font-size:18px}.brand p{display:none}.brand-mark{width:38px;height:38px}.stats .pill:first-child{display:none}.toolbar{bottom:10px}.tool{height:40px;min-width:40px}.tool.play{width:58px}.pill{height:38px}.iconbtn{width:40px;height:40px} }
+  </style>
+</head>
+<body>
+<div id="game">
+  <canvas id="canvas"></canvas>
+  <div class="topbar">
+    <div class="brand"><div class="brand-mark">⛷</div><div><h1>LINE RIDER</h1><p>Draw • Ride • Fly</p></div></div>
+    <div class="stats"><div class="pill"><small>Distance</small><span id="distance">0m</span></div><button id="reset" class="iconbtn" title="Reset">↻</button></div>
+  </div>
+  <div id="toast">Line erased</div>
+  <div class="toolbar">
+    <button class="tool active" data-tool="draw" title="Draw">✎</button>
+    <button class="tool" data-tool="erase" title="Erase">⌫</button>
+    <div class="divider"></div>
+    <button class="tool redo" id="undo" title="Undo">↶</button>
+    <button class="tool redo" id="clear" title="Clear">◇</button>
+    <div class="divider"></div>
+    <button class="tool play" id="play" title="Ride">▶</button>
+  </div>
+  <div id="finish"><div class="card"><div class="medal">🏅</div><h2>Great run!</h2><p id="result">You sledded 0 metres.</p><button id="again">Ride again</button></div></div>
+</div>
+<script>
+const canvas=document.getElementById('canvas'),ctx=canvas.getContext('2d'),game=document.getElementById('game');
+let W,H,dpr,lines=[],drawing=false,tool='draw',riding=false,won=false;
+let rider={x:120,y:0,vx:0,vy:0,angle:0,trail:[]};
+let history=[],cameraX=0,maxDistance=0;
+function resize(){const r=game.getBoundingCanvasRect?.()||game.getBoundingClientRect();W=r.width;H=r.height;dpr=Math.min(devicePixelRatio,2);canvas.width=W*dpr;canvas.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);if(!lines.length)makeStarter();}
+function makeStarter(){const base=Math.min(H*.68,520);lines=[[{x:45,y:base},{x:130,y:base-8},{x:220,y:base-35},{x:310,y:base-55},{x:430,y:base-45},{x:520,y:base-15},{x:650,y:base+20},{x:760,y:base+10},{x:900,y:base-35},{x:1080,y:base-20}]];resetRider();}
+function resetRider(){rider={x:75,y:lines[0][0].y-34,vx:0,vy:0,angle:-.12,trail:[]};cameraX=0;maxDistance=0;riding=false;won=false;document.getElementById('finish').classList.remove('show');document.getElementById('distance').textContent='0m';}
+function worldToScreen(x,y){return{x:x-cameraX,y};}
+function pointInLine(mx,my,lx,ly){const dx=lx-mx,dy=ly-my;return dx*dx+dy*dy<14*14;}
+function canvasPos(e){const r=canvas.getBoundingClientRect(),p=e.touches?e.touches[0]:e;return{x:p.clientX-r.left+cameraX,y:p.clientY-r.top};}
+canvas.addEventListener('pointerdown',e=>{if(riding)return;canvas.setPointerCapture(e.pointerId);const p=canvasPos(e);drawing=true;if(tool==='erase'){eraseAt(p.x,p.y)}else{history.push(JSON.stringify(lines));lines.push([{x:p.x,y:p.y}]);}});
+canvas.addEventListener('pointermove',e=>{if(!drawing||riding)return;const p=canvasPos(e);if(tool==='erase')eraseAt(p.x,p.y);else{const line=lines[lines.length-1],q=line[line.length-1];if(!q||Math.hypot(p.x-q.x,p.y-q.y)>7)line.push({x:p.x,y:p.y});}});
+canvas.addEventListener('pointerup',()=>drawing=false);canvas.addEventListener('pointercancel',()=>drawing=false);
+function eraseAt(x,y){lines=lines.map(l=>l.filter(p=>Math.hypot(p.x-x,p.y-y)>18)).filter(l=>l.length>1);}
+document.querySelectorAll('.tool[data-tool]').forEach(b=>b.onclick=()=>{tool=b.dataset.tool;document.querySelectorAll('.tool[data-tool]').forEach(x=>x.classList.toggle('active',x===b));});
+document.getElementById('undo').onclick=()=>{if(history.length){lines=JSON.parse(history.pop());resetRider();}};
+document.getElementById('clear').onclick=()=>{history.push(JSON.stringify(lines));lines=[];resetRider();showToast('Line erased');};
+document.getElementById('reset').onclick=()=>{lines=[];history=[];makeStarter();showToast('Track reset');};
+document.getElementById('play').onclick=()=>{if(riding){resetRider();lines=lines;}else{won=false;riding=true;rider.vx=1.2;rider.vy=0;document.getElementById('finish').classList.remove('show');}};
+document.getElementById('again').onclick=()=>{resetRider();};
+function showToast(s){const t=document.getElementById('toast');t.textContent=s;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),1000);}
+function nearestSurface(x,y){let best=null,bd=9999;for(const l of lines){for(let i=1;i<l.length;i++){const a=l[i-1],b=l[i];const dx=b.x-a.x,dy=b.y-a.y;const len2=dx*dx+dy*dy;if(!len2)continue;let t=((x-a.x)*dx+(y-a.y)*dy)/len2;t=Math.max(0,Math.min(1,t));const px=a.x+t*dx,py=a.y+t*dy;const d=Math.hypot(x-px,y-py);if(d<bd){bd=d;best={x:px,y:py,a,b,dx,dy,d,len:Math.sqrt(len2)};}}}return best;}
+function update(){if(!riding)return;const g=.38;rider.vy+=g;rider.x+=rider.vx;rider.y+=rider.vy;rider.vx*=.998;rider.vx=Math.min(rider.vx+0.012,9);
+const s=nearestSurface(rider.x,rider.y+18);if(s&&s.d<24){const slope=Math.atan2(s.dy,s.dx);rider.y=s.y-18;rider.angle=slope;const speed=Math.hypot(rider.vx,rider.vy);rider.vx=Math.cos(slope)*Math.max(speed*.82,2.2);rider.vy=Math.sin(slope)*Math.max(speed*.82,2.2);rider.trail.push({x:rider.x,y:rider.y+24,life:1});if(slope>-.8&&rider.vy<0)rider.vy*=.2;}else rider.angle=Math.atan2(rider.vy,rider.vx);
+for(const p of rider.trail)p.life-=.018;rider.trail=rider.trail.filter(p=>p.life>0);
+const dist=Math.max(0,Math.round((rider.x-75)/8));maxDistance=Math.max(maxDistance,dist);document.getElementById('distance').textContent=maxDistance+'m';cameraX=Math.max(0,rider.x-W*.38);if(rider.y>H+150||rider.x>W+cameraX+1000){if(!won){won=true;riding=false;document.getElementById('result').textContent='You sledded '+maxDistance+' metres.';document.getElementById('finish').classList.add('show');}}}
+function draw(){ctx.clearRect(0,0,W,H);const sky=ctx.createLinearGradient(0,0,0,H);sky.addColorStop(0,'#eaf7fc');sky.addColorStop(1,'#d7edf4');ctx.fillStyle=sky;ctx.fillRect(0,0,W,H);
+ctx.save();ctx.translate(-cameraX*.12,0);drawCloud(170,110,.9);drawCloud(570,85,.65);drawCloud(930,145,.8);ctx.restore();drawMountains();
+ctx.save();ctx.translate(-cameraX*.32,0);drawPines(0,H*.72);ctx.restore();
+ctx.save();ctx.translate(-cameraX,0);ctx.lineCap='round';ctx.lineJoin='round';for(const l of lines){if(l.length<2)continue;ctx.beginPath();ctx.moveTo(l[0].x,l[0].y);for(let i=1;i<l.length;i++)ctx.lineTo(l[i].x,l[i].y);ctx.strokeStyle='#fffdf6';ctx.lineWidth=10;ctx.stroke();ctx.strokeStyle='#b8cad3';ctx.lineWidth=2;ctx.stroke();ctx.beginPath();ctx.moveTo(l[0].x,l[0].y+9);for(let i=1;i<l.length;i++)ctx.lineTo(l[i].x,l[i].y+9);ctx.strokeStyle='rgba(105,145,160,.18)';ctx.lineWidth=6;ctx.stroke();}drawRider();ctx.restore();update();requestAnimationFrame(draw);}
+function drawCloud(x,y,s){ctx.save();ctx.translate(x,y);ctx.scale(s,s);ctx.fillStyle='rgba(255,255,255,.88)';ctx.beginPath();ctx.arc(0,15,22,0,7);ctx.arc(25,5,30,0,7);ctx.arc(58,16,21,0,7);ctx.fill();ctx.restore();}
+function drawMountains(){ctx.save();ctx.fillStyle='#bed8df';ctx.beginPath();ctx.moveTo(-100,H*.72);for(let x=-100;x<W+220;x+=180){ctx.lineTo(x,H*.72);ctx.lineTo(x+90,H*.38-(x/10%25));ctx.lineTo(x+180,H*.72);}ctx.lineTo(W+220,H);ctx.lineTo(-100,H);ctx.fill();ctx.fillStyle='#eef7f8';for(let x=-50;x<W+220;x+=180){ctx.beginPath();ctx.moveTo(x,H*.72);ctx.lineTo(x+90,H*.38-(x/10%25));ctx.lineTo(x+140,H*.53);ctx.closePath();ctx.fill();}ctx.restore();}
+function drawPines(start,y){for(let x=-100;x<W+1300;x+=75){const h=55+(Math.abs((x*7)%35));ctx.fillStyle='#638c8e';ctx.beginPath();ctx.moveTo(x,y-h);ctx.lineTo(x-24,y);ctx.lineTo(x+24,y);ctx.fill();ctx.fillStyle='#3f7074';ctx.fillRect(x-4,y-8,8,35);} }
+function drawRider(){for(const p of rider.trail){ctx.globalAlpha=p.life*.35;ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(p.x,p.y,3+p.life*3,0,7);ctx.fill();}ctx.globalAlpha=1;ctx.save();ctx.translate(rider.x,rider.y);ctx.rotate(rider.angle);ctx.strokeStyle='#16253d';ctx.fillStyle='#16253d';ctx.lineWidth=5;ctx.lineCap='round';ctx.lineJoin='round';ctx.beginPath();ctx.moveTo(-19,17);ctx.quadraticCurveTo(-25,26,18,26);ctx.stroke();ctx.strokeStyle='#fff';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(-25,24);ctx.quadraticCurveTo(-5,19,20,23);ctx.stroke();ctx.strokeStyle='#16253d';ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(-5,12);ctx.lineTo(7,-8);ctx.stroke();ctx.beginPath();ctx.moveTo(4,-4);ctx.lineTo(-11,8);ctx.moveTo(6,-3);ctx.lineTo(15,9);ctx.stroke();ctx.beginPath();ctx.moveTo(7,-12);ctx.lineTo(18,-2);ctx.stroke();ctx.fillStyle='#ffd6a5';ctx.beginPath();ctx.arc(10,-20,9,0,7);ctx.fill();ctx.fillStyle='#ff6b35';ctx.beginPath();ctx.moveTo(3,-27);ctx.quadraticCurveTo(11,-38,23,-29);ctx.lineTo(20,-25);ctx.closePath();ctx.fill();ctx.fillStyle='#ffb52e';ctx.beginPath();ctx.arc(22,-27,3,0,7);ctx.fill();ctx.restore();}
+window.addEventListener('resize',resize);resize();draw();
+</script>
+</body>
+</html>
